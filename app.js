@@ -1,0 +1,319 @@
+"use strict";
+
+/*
+  Demo catalog. Each song can point to an audio file in `src`
+  (e.g. "audio/sunrise.mp3"). With no src, playback is simulated
+  so the interface can be tried without any audio files.
+*/
+/* Paste an image URL into "image" to replace a song's generated cover. */
+const SONGS = [
+  { id: 1,  title: "Pine Needle Sunrise", artist: "Fern Collective",  len: 184, hue: 130, src: "", image: "https://upload.wikimedia.org/wikipedia/en/5/56/Lifes_A_Trip.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original" },
+  { id: 2,  title: "Moss Beat",           artist: "The Understory",   len: 201, hue: 150, src: "", image: "https://cdn-images.dzcdn.net/images/cover/181475cac3933cc88fc2355b393f824b/1900x1900-000000-80-0-0.jpg" },
+  { id: 3,  title: "Canopy Lights",       artist: "Aspen Harbor",     len: 226, hue: 95,  src: "", image: "https://i.ebayimg.com/images/g/GwsAAOSwUqRjferu/s-l1200.jpg" },
+  { id: 4,  title: "River Stones",        artist: "Willow & Reed",    len: 173, hue: 190, src: "", image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRn0swhQ8eJMKnndNBA0CDIcSkz3lcoaTWf3V-yyGR-4Q&s=10" },
+  { id: 5,  title: "Night Owl Waltz",     artist: "Cedar Hollow",     len: 240, hue: 260, src: "", image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRnswVuqDU87WIo8t66-XZveDB8FqUKG2RF4H4xRX2zuA&s=10" },
+  { id: 6,  title: "Bubble Gloss",        artist: "Neon Acorn",       len: 158, hue: 320, src: "", image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRSpxNiPnqtN9GV0sw1VduXJnM6k9N5ASV9s15pmn8AXQ&s" },
+  { id: 7,  title: "Long Way Home",       artist: "Marigold Road",    len: 212, hue: 35,  src: "", image: "" },
+  { id: 8,  title: "Foxglove",            artist: "Elm Street Choir", len: 195, hue: 290, src: "", image: "" },
+  { id: 9,  title: "Trail Mix",           artist: "Birch Bounce",     len: 167, hue: 60,  src: "", image: "" },
+  { id: 10, title: "Rainy Compass",       artist: "Thistle",          len: 232, hue: 210, src: "", image: "" }
+];
+
+/* Original placeholder lyrics for the demo songs */
+const LYRICS = {
+  1:  "Light through the pines, the morning is new\nWe walk where the quiet things grow\nEvery step soft in the dew\nSunrise, take us slow",
+  2:  "Green on the stones and green on the floor\nHush now, the forest is humming\nBeat of the moss at the door\nListen, the rhythm is coming",
+  3:  "Up in the canopy, lanterns of gold\nLeaves keep the secrets we tell\nHigher and higher, the story unfolds\nAll of the branches know well",
+  4:  "River stones, river stones\nCarry me where the water goes\nSmooth and cool beneath my feet\nThe current knows a gentle beat",
+  5:  "Owls are waltzing under the moon\nOne, two, three in the cedar trees\nStars hum along to a silver tune\nDance with the midnight breeze",
+  6:  "Shiny and round, a bubble ride\nFloating up with the sky inside\nGloss on the glass and a glow in the air\nPop! We were never there",
+  7:  "Long way home, the road is wide\nMarigolds on every side\nThe sun is low, the dust is gold\nWe're nearly home, or so I'm told",
+  8:  "Foxglove bells ring out at dawn\nThe choir wakes up on the lawn\nElm trees sway and sing along\nEvery flower knows the song",
+  9:  "Pack a bag and lace your shoes\nTrail mix, sunshine, nothing to lose\nBounce on the path, up the hill\nThe whole wide day is waiting still",
+  10: "Rain on the map and the compass spins\nWhere we end up is where we begin\nPuddles reflect a clearing sky\nFollow the drizzle, wander by"
+};
+
+const state = {
+  current: null,
+  elapsed: 0,
+  playing: false,
+  favorites: new Set(),
+  history: [],
+  playlist: [],
+  timer: null,
+  audio: new Audio()
+};
+
+const $ = (sel) => document.querySelector(sel);
+const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const coverStyle = (s) =>
+  `background:linear-gradient(135deg,hsl(${195 + (s.hue % 40)} 80% 62%),hsl(${210 + (s.hue % 30)} 85% 24%))`; /* shades of blue */
+/* Generated cover: vinyl, waves or equalizer, varied by song */
+function genArt(s) {
+  const h = 200 + (s.hue % 35), k = s.id % 3;
+  const motif = k === 0 ? [40,75,55,95,65,85].map((v,i) => `<rect x="${30+i*42}" y="${210-v}" width="26" height="${v}" rx="13"/>`).join("")
+    : k === 1 ? `<circle cx="${100+s.hue%100}" cy="120" r="85"/><g fill="none" stroke="#22253a" stroke-width="3"><circle cx="${100+s.hue%100}" cy="120" r="62"/><circle cx="${100+s.hue%100}" cy="120" r="42"/></g>`
+    : [70,110,150].map((y) => `<path d="M0 ${y}q75 -${30+s.id*4} 150 0t150 0v22q-75 30-150 0t-150 0z" opacity=".7"/>`).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="hsl(${h},30%,35%)"/><circle cx="${s.hue%300}" cy="40" r="130" fill="hsl(${h},55%,60%)" opacity=".5"/><g fill="#bdd5ea">${motif}</g><text x="20" y="262" font-family="sans-serif" font-weight="800" font-size="25" fill="#fff">${s.title.replace("&","&amp;")}</text><text x="20" y="284" font-family="sans-serif" font-size="15" fill="#fff">${s.artist.replace("&","&amp;")}</text></svg>`;
+  return "data:image/svg+xml," + encodeURIComponent(svg);
+}
+const art = (s) => `<img src="${s.image || genArt(s)}" data-fallback="${genArt(s)}" alt="" loading="lazy">`;
+document.addEventListener("error", (e) => {
+  const f = e.target.dataset && e.target.dataset.fallback;
+  if (f && e.target.getAttribute("src") !== f) e.target.src = f;
+}, true);
+const byId = (id) => SONGS.find((s) => s.id === id);
+
+/* ---------- Navigation ---------- */
+function go(page) {
+  document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+  $(`#page-${page}`).classList.add("active");
+  document.querySelectorAll(".tab[data-go]").forEach((t) => t.classList.toggle("on", t.dataset.go === page));
+  $("#sheet").hidden = true;
+  currentSheet = null;
+  $("#mini").hidden = !state.current || page === "now";
+  if (location.hash !== "#" + page) location.hash = page;
+  window.scrollTo(0, 0);
+}
+
+document.addEventListener("click", (e) => {
+  const goBtn = e.target.closest("[data-go]");
+  if (goBtn) go(goBtn.dataset.go);
+  const sheetBtn = e.target.closest("[data-sheet]");
+  if (sheetBtn) openSheet(sheetBtn.dataset.sheet);
+});
+
+/* ---------- Rendering ---------- */
+function rowHTML(s) {
+  const fav = state.favorites.has(s.id);
+  return `<li class="song-row" data-id="${s.id}" tabindex="0">
+    <div class="cover-thumb" style="${coverStyle(s)}">${art(s)}</div>
+    <div class="meta"><div class="name">${s.title}</div><div class="artist">${s.artist}</div></div>
+    <button class="fav ${fav ? "on" : ""}" data-fav="${s.id}" aria-label="Favorite">${fav ? "♥" : "♡"}</button>
+  </li>`;
+}
+
+function renderList(el, songs, emptyMsg) {
+  el.innerHTML = songs.length ? songs.map(rowHTML).join("") : `<li class="empty">${emptyMsg}</li>`;
+}
+
+function renderAll() {
+  $("#popular").innerHTML = SONGS.slice(0, 6)
+    .map((s) => `<button type="button" class="cover-thumb" data-id="${s.id}" style="${coverStyle(s)}" aria-label="Play ${s.title}">${art(s)}</button>`)
+    .join("");
+  renderList($("#home-list"), SONGS, "No songs yet.");
+  renderSearch();
+  renderQueue();
+  if (typeof extras === "function") extras();
+}
+
+function renderSearch() {
+  const q = $("#search-input").value.trim().toLowerCase();
+  const hits = SONGS.filter((s) => (s.title + " " + s.artist).toLowerCase().includes(q));
+  renderList($("#search-list"), hits, "No matches. Try another title or artist.");
+}
+
+function renderQueue() {
+  if (!state.current) return renderList($("#queue"), [], "Play a song to see what's next.");
+  const i = SONGS.findIndex((s) => s.id === state.current.id);
+  const next = [...SONGS.slice(i + 1), ...SONGS.slice(0, i)];
+  renderList($("#queue"), next, "Nothing queued.");
+}
+
+/* Taps on any song row / cover play it; heart toggles favorite */
+document.addEventListener("click", (e) => {
+  const fav = e.target.closest("[data-fav]");
+  if (fav) {
+    const id = Number(fav.dataset.fav);
+    state.favorites.has(id) ? state.favorites.delete(id) : state.favorites.add(id);
+    renderAll();
+    syncNow();
+    toast(state.favorites.has(id) ? "Added to Favorites" : "Removed from Favorites");
+    if (!$("#sheet").hidden) openSheet(currentSheet);
+    return;
+  }
+  const item = e.target.closest("[data-id]");
+  if (item) play(byId(Number(item.dataset.id)));
+});
+
+/* ---------- Player ---------- */
+function play(song) {
+  stopTimer();
+  state.current = song;
+  state.elapsed = 0;
+  state.history = [song.id, ...state.history.filter((id) => id !== song.id)].slice(0, 50);
+  if (!state.playlist.includes(song.id)) state.playlist.push(song.id);
+
+  showSong(song);
+  $("#now-name").textContent = `${song.title} · ${song.artist}`;
+  $("#now-cover").setAttribute("style", coverStyle(song));
+  $("#t-len").textContent = fmt(song.len);
+  $("#lyrics").textContent = LYRICS[song.id] || "Lyrics aren't available for this song.";
+
+  if (song.src) { state.audio.src = song.src; }
+  setPlaying(true);
+  renderQueue();
+  go("now");
+  renderAll();
+}
+
+function setPlaying(on) {
+  if (!state.current) return;
+  state.playing = on;
+  $("#icon-play").hidden = on;
+  $("#icon-pause").hidden = !on;
+  if (state.current.src) { on ? state.audio.play().catch(() => {}) : state.audio.pause(); }
+  syncNow();
+  save();
+  stopTimer();
+  if (on) state.timer = setInterval(tick, 500);
+}
+
+function stopTimer() { clearInterval(state.timer); state.timer = null; }
+
+function tick() {
+  const s = state.current;
+  state.elapsed = s.src ? state.audio.currentTime : state.elapsed + 0.5;
+  if (state.elapsed >= s.len) return nextSong();
+  updateBar();
+}
+
+function updateBar() {
+  const len = state.current.len;
+  $("#fill").style.width = `${(state.elapsed / len) * 100}%`;
+  $("#t-cur").textContent = fmt(state.elapsed);
+  $("#mini-fill").style.width = $("#fill").style.width;
+  $("#bar").setAttribute("aria-valuemax", len);
+  $("#bar").setAttribute("aria-valuenow", Math.floor(state.elapsed));
+  save();
+}
+
+function seek(delta) {
+  if (!state.current) return;
+  state.elapsed = Math.max(0, Math.min(state.current.len, state.elapsed + delta));
+  if (state.current.src) state.audio.currentTime = state.elapsed;
+  updateBar();
+}
+
+function nextSong() {
+  if (!state.current) return;
+  const i = SONGS.findIndex((s) => s.id === state.current.id);
+  play(SONGS[(i + 1) % SONGS.length]);
+}
+
+$("#btn-rewind").addEventListener("click", () => seek(-10));
+$("#btn-ff").addEventListener("click", () => seek(10));
+$("#btn-play").addEventListener("click", () => setPlaying(!state.playing));
+$("#btn-next").addEventListener("click", () => {
+  $("#lyrics").hidden = true;
+  $("#queue").hidden = !$("#queue").hidden;
+});
+$("#btn-lyrics").addEventListener("click", () => {
+  $("#queue").hidden = true;
+  $("#lyrics").hidden = !$("#lyrics").hidden;
+});
+$("#bar").addEventListener("click", (e) => {
+  if (!state.current) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  seek(((e.clientX - r.left) / r.width) * state.current.len - state.elapsed);
+});
+state.audio.addEventListener("ended", nextSong);
+
+/* ---------- Search ---------- */
+$("#search-input").addEventListener("input", renderSearch);
+
+/* ---------- Sheets: Library, History, Favorites, Playlist ---------- */
+let currentSheet = null;
+function openSheet(kind) {
+  currentSheet = kind;
+  const sources = {
+    library:   [SONGS.map((s) => s.id), "Your library is empty."],
+    history:   [state.history, "Songs you play will show up here."],
+    favorites: [[...state.favorites], "Tap the heart on a song to add it here."],
+    playlist:  [state.playlist, "Songs you play are added to your playlist."]
+  };
+  const [ids, empty] = sources[kind];
+  $("#sheet-title").textContent = kind[0].toUpperCase() + kind.slice(1);
+  renderList($("#sheet-list"), ids.map(byId), empty);
+  $("#sheet").hidden = false;
+}
+$("#sheet-close").addEventListener("click", () => { $("#sheet").hidden = true; currentSheet = null; });
+
+/* ---------- Saving, mini player, extras ---------- */
+function save() {
+  try {
+    localStorage.setItem("musicc", JSON.stringify({ favorites: [...state.favorites], history: state.history,
+      playlist: state.playlist, current: state.current && state.current.id, elapsed: state.elapsed }));
+  } catch (e) { /* storage blocked: state stays in memory */ }
+}
+function showSong(s) {
+  $("#page-now").classList.remove("idle");
+  $("#now-cover").innerHTML = art(s);
+  $("#record-label").innerHTML = art(s);
+  $("#mini-art").innerHTML = art(s);
+  $("#now-title").textContent = $("#mini-title").textContent = s.title;
+  $("#now-artist").textContent = $("#mini-artist").textContent = s.artist;
+}
+function syncNow() {
+  const s = state.current;
+  if (!s) return;
+  const fav = state.favorites.has(s.id), b = $("#now-fav");
+  b.hidden = false; b.dataset.fav = s.id; b.textContent = fav ? "♥" : "♡";
+  b.classList.toggle("on", fav); b.setAttribute("aria-pressed", fav);
+  $("#stage").classList.toggle("playing", state.playing);
+  $("#mini-icon-play").hidden = state.playing;
+  $("#mini-icon-pause").hidden = !state.playing;
+}
+let toastTimer;
+function toast(msg) {
+  $("#toast").textContent = msg; $("#toast").hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => ($("#toast").hidden = true), 1800);
+}
+function extras() {
+  $("#count-library").textContent = `${SONGS.length} songs`;
+  $("#count-history").textContent = `${state.history.length} played`;
+  const s = state.current || SONGS[6];
+  $("#feature").innerHTML = `<button type="button" class="feature-card" data-id="${s.id}">${art(s)}<span><small>${state.current ? "Play again" : "Start here"}</small><b>${s.title}</b>${s.artist}</span></button>`;
+  const hits = $("#search-list").querySelectorAll("[data-id]").length;
+  $("#search-count").textContent = `${hits} found`;
+  $("#search-clear").hidden = !$("#search-input").value;
+}
+$("#search-input").addEventListener("input", extras);
+$("#search-input").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+document.addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-q], #search-clear");
+  if (!chip) return;
+  $("#search-input").value = chip.dataset.q || "";
+  renderSearch(); extras();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.matches("li[data-id]")) e.target.click();
+  if (e.key === "Escape") $("#sheet-close").click();
+  if (e.target.id === "bar" && e.key.startsWith("Arrow")) seek(e.key === "ArrowLeft" || e.key === "ArrowDown" ? -5 : 5);
+});
+$("#mini-play").addEventListener("click", () => setPlaying(!state.playing));
+const fromHash = () => {
+  const p = location.hash.slice(1) || "home";
+  if (["home", "now", "search"].includes(p) && !$(`#page-${p}`).classList.contains("active")) go(p);
+};
+window.addEventListener("hashchange", fromHash);
+
+try {
+  const d = JSON.parse(localStorage.getItem("musicc")) || {};
+  state.favorites = new Set(d.favorites || []);
+  state.history = d.history || [];
+  state.playlist = d.playlist || [];
+  state.current = byId(d.current) || null;
+  state.elapsed = d.elapsed || 0;
+} catch (e) { /* start fresh */ }
+renderAll();
+if (state.current) {
+  const s = state.current;
+  showSong(s); syncNow(); updateBar();
+  $("#now-name").textContent = `${s.title} · ${s.artist}`;
+  $("#t-len").textContent = fmt(s.len);
+  $("#lyrics").textContent = LYRICS[s.id];
+  if (s.src) { state.audio.src = s.src; state.audio.currentTime = state.elapsed; }
+}
+fromHash();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
