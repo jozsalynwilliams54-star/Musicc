@@ -337,74 +337,22 @@ const store = async (mode, run) => {
 };
 const clean = (v) => v.replace(/[<>"]/g, "").trim();
 function addToCatalog(u) {
-  SONGS.push({ id: u.id, title: u.title, artist: u.artist, len: u.len, hue: u.id % 360, src: URL.createObjectURL(u.file), image: u.cover ? URL.createObjectURL(u.cover) : "", mine: true });
+  SONGS.push({ id: u.id, title: u.title, artist: u.artist, len: u.len, hue: u.id % 360, src: URL.createObjectURL(u.file), image: "", mine: true });
   LYRICS[u.id] = "Lyrics aren't available for this song.";
 }
 function listMine() {
   $("#add-mine").innerHTML = SONGS.filter((s) => s.mine)
-    .map((s) => `<li><span>${s.title}</span><button type="button" class="chip" data-cover="${s.id}">Change cover</button><button type="button" class="chip" data-remove="${s.id}">Remove</button></li>`).join("");
+    .map((s) => `<li><span>${s.title}</span><button type="button" class="chip" data-remove="${s.id}">Remove</button></li>`).join("");
 }
 $("#add-toggle").addEventListener("click", () => {
   const f = $("#add-form");
   f.hidden = !f.hidden;
   $("#add-toggle").setAttribute("aria-expanded", !f.hidden);
 });
-/* Reads title, artist and cover art from an MP3's ID3 tags (v2.3 / v2.4) */
-async function readTags(file) {
-  const out = {};
-  try {
-    const head = new Uint8Array(await file.slice(0, 10).arrayBuffer());
-    if (String.fromCharCode(...head.slice(0, 3)) !== "ID3" || head[3] < 3) return out;
-    const sync = (b, i) => (b[i] << 21) | (b[i + 1] << 14) | (b[i + 2] << 7) | b[i + 3];
-    const total = Math.min(sync(head, 6), 8e6);
-    const b = new Uint8Array(await file.slice(10, 10 + total).arrayBuffer());
-    const dv = new DataView(b.buffer);
-    const text = (enc, from, to) => new TextDecoder(["latin1", "utf-16", "utf-16be", "utf-8"][enc] || "utf-8").decode(b.slice(from, to)).replace(/\0+$/, "").trim();
-    for (let i = 0; i + 10 < b.length;) {
-      const id = String.fromCharCode(...b.slice(i, i + 4));
-      const size = head[3] === 4 ? sync(b, i + 4) : dv.getUint32(i + 4);
-      if (!size || !/^[A-Z0-9]{4}$/.test(id)) break;
-      const s = i + 10, e = s + size;
-      if (id === "TIT2") out.title = text(b[s], s + 1, e);
-      if (id === "TPE1") out.artist = text(b[s], s + 1, e);
-      if (id === "APIC" && !out.cover) {
-        const enc = b[s];
-        let p = s + 1;
-        while (b[p]) p++;
-        const mime = text(0, s + 1, p);
-        p += 2;
-        if (enc === 1 || enc === 2) { while (p + 1 < e && (b[p] || b[p + 1])) p += 2; p += 2; }
-        else { while (b[p]) p++; p++; }
-        out.cover = new Blob([b.slice(p, e)], { type: mime.includes("/") ? mime : "image/jpeg" });
-      }
-      i = e;
-    }
-  } catch (x) { /* no readable tags */ }
-  return out;
-}
-/* Last resort: look the song up online (needs a connection) */
-async function lookupCover(title, artist) {
-  try {
-    const q = encodeURIComponent(`${title} ${artist === "Unknown artist" ? "" : artist}`);
-    const r = await (await fetch(`https://itunes.apple.com/search?term=${q}&entity=song&limit=1`, { signal: AbortSignal.timeout(4000) })).json();
-    const hit = r.results[0];
-    if (!hit || !hit.trackName.toLowerCase().includes(title.toLowerCase())) return null;
-    return await (await fetch(hit.artworkUrl100.replace("100x100", "600x600"), { signal: AbortSignal.timeout(6000) })).blob();
-  } catch (x) { return null; }
-}
-let tagCover = null;
-$("#add-file").addEventListener("change", async (e) => {
+$("#add-file").addEventListener("change", (e) => {
   const f = e.target.files[0];
-  tagCover = null;
-  if (!f) return;
-  const tags = await readTags(f);
-  tagCover = tags.cover || null;
-  const set = (el, v) => { if (!el.value || el.dataset.auto) { el.value = v || ""; el.dataset.auto = "1"; } };
-  set($("#add-title"), tags.title || f.name.replace(/\.[^.]+$/, ""));
-  set($("#add-artist"), tags.artist);
-  $("#add-note").textContent = tagCover ? "Found the cover art inside this file." : "No cover art in this file. Choose an image, or one will be looked up.";
+  if (f && !$("#add-title").value) $("#add-title").value = f.name.replace(/\.[^.]+$/, "");
 });
-["#add-title", "#add-artist"].forEach((s) => $(s).addEventListener("input", (e) => delete e.target.dataset.auto));
 $("#add-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const file = $("#add-file").files[0], title = clean($("#add-title").value), err = $("#add-error");
@@ -421,19 +369,15 @@ $("#add-form").addEventListener("submit", async (e) => {
   });
   if (!len || !isFinite(len)) err.textContent = "That file couldn't be read. Try an MP3 or M4A.";
   else {
-    const artist = clean($("#add-artist").value) || "Unknown artist";
-    const cover = $("#add-cover").files[0] || tagCover || await lookupCover(title, artist);
-    const u = { id: Date.now(), title, artist, len, file, cover };
+    const u = { id: Date.now(), title, artist: clean($("#add-artist").value) || "Unknown artist", len, file };
     let kept = true;
     try { await store("readwrite", (s) => s.put(u)); } catch (x) { kept = false; }
-    addToCatalog(u); renderAll(); listMine(); e.target.reset(); tagCover = null; $("#add-note").textContent = "";
+    addToCatalog(u); renderAll(); listMine(); e.target.reset();
     toast(kept ? "Song saved" : "Added until you close the app");
   }
   $("#add-save").disabled = false;
 });
 $("#add-mine").addEventListener("click", async (e) => {
-  const c = e.target.closest("[data-cover]");
-  if (c) { $("#cover-pick").dataset.id = c.dataset.cover; $("#cover-pick").click(); return; }
   const b = e.target.closest("[data-remove]");
   if (!b) return;
   if (b.textContent === "Remove") { b.textContent = "Tap to confirm"; return; }
@@ -456,19 +400,3 @@ store("readonly", (s) => s.getAll()).then((all) => {
     $("#mini").hidden = $("#page-now").classList.contains("active");
   }
 }).catch(() => {});
-$("#cover-pick").addEventListener("change", async (e) => {
-  const f = e.target.files[0], id = Number(e.target.dataset.id);
-  e.target.value = "";
-  if (!byId(id)) return;
-  if (!f || !f.type.startsWith("image/")) return toast("Choose an image file");
-  try {
-    const u = await store("readonly", (s) => s.get(id));
-    u.cover = f;
-    await store("readwrite", (s) => s.put(u));
-  } catch (x) { /* memory only */ }
-  byId(id).image = URL.createObjectURL(f);
-  renderAll(); syncCurrentCover(id); toast("Cover updated");
-});
-function syncCurrentCover(id) {
-  if (state.current && state.current.id === id) showSong(state.current);
-}

@@ -47,6 +47,16 @@
       </button>
     </div>
 
+    <button class="bubble add-toggle" id="add-toggle" type="button" aria-expanded="false">Add a song</button>
+    <form class="add-form" id="add-form" novalidate hidden>
+      <label>Audio file<input id="add-file" type="file" accept="audio/*,.mp3,.m4a,.wav"></label>
+      <label>Song title<input id="add-title" type="text" maxlength="60"></label>
+      <label>Artist<input id="add-artist" type="text" maxlength="60"></label>
+      <p id="add-error" role="alert"></p>
+      <button class="bubble" id="add-save" type="submit">Save song</button>
+      <ul id="add-mine"></ul>
+    </form>
+
     <div class="feature" id="feature"></div>
 
     <h2 class="section-label">Recommended</h2>
